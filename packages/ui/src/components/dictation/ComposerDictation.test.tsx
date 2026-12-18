@@ -7,14 +7,18 @@ import type { UseDictationOptions, DictationStatus } from '@/hooks/useDictation'
 const settings = { dictationEnabled: true, dictationAutoSend: true };
 const starts: number[] = [];
 const completions: Array<() => void> = [];
+const partialSetters = new Map<number, (text: string) => void>();
 let nextEngine = 0;
 
 mock.module('@/hooks/useDictation', () => ({
     useDictation: (options: UseDictationOptions) => {
         const [id] = React.useState(() => nextEngine++);
         const [status, setStatus] = React.useState<DictationStatus>('idle');
+        const [partialTranscript, setPartialTranscript] = React.useState('');
+        partialSetters.set(id, setPartialTranscript);
+        React.useEffect(() => () => { partialSetters.delete(id); }, [id]);
         return {
-            status, partialTranscript: '', duration: 0, error: null, errorReason: null,
+            status, partialTranscript, duration: 0, error: null, errorReason: null,
             subscribeLevel: () => () => {},
             startDictation: async () => { starts.push(id); setStatus('recording'); },
             confirmDictation: async (onAccepted?: () => void) => {
@@ -47,6 +51,7 @@ const Passthrough = ({ children }: { children?: React.ReactNode }) => <>{childre
 mock.module('@/components/ui/tooltip', () => ({ Tooltip: Passthrough, TooltipTrigger: Passthrough, TooltipContent: () => null }));
 
 const { ComposerDictation } = await import('./ComposerDictation');
+const { ConversationContext } = await import('./ConversationContext');
 const { ComposerPromptReadOnlyContext, ComposerRecordingSlotContext, ComposerUnderMessageSelectionContext, useSlotComposerRecording } = await import('@/lib/dictation/composerRecording');
 interface ColumnView {
     seen: ReturnType<typeof useSlotComposerRecording>;
@@ -83,6 +88,7 @@ beforeEach(async () => {
     messages.length = 0;
     insertions.length = 0;
     nextEngine = 0;
+    partialSetters.clear();
     settings.dictationAutoSend = true;
     settings.dictationEnabled = true;
     const host = document.createElement('div');
@@ -103,6 +109,10 @@ const toggle = async (composer?: HTMLFormElement) => {
 const finish = async () => {
     expect(completions).toHaveLength(1);
     await act(async () => completions[0]());
+};
+const setPartial = async (text: string) => {
+    const id = Math.min(...partialSetters.keys());
+    await act(async () => partialSetters.get(id)!(text));
 };
 
 for (const session of ['main', 'pinned']) {
@@ -268,4 +278,49 @@ test('behind the message selection bar, Escape and Enter pass through and the sh
     await finish();
     expect(messages).toEqual([]);
     expect(insertions).toEqual([{ session: 'main', text: 'transcript' }]);
+});
+
+test('shows the live partial transcript while recording and keeps the recording controls', async () => {
+    focus('main');
+    await toggle();
+    expect(document.querySelector('#main')?.textContent).toContain('chat.dictation.listening');
+    await setPartial('hello wor');
+    const partial = document.querySelector('#main p.whitespace-pre-wrap');
+    expect(partial?.textContent).toBe('hello wor');
+    expect(partial?.getAttribute('role')).toBe('status');
+    expect(partial?.getAttribute('aria-live')).toBe('polite');
+    expect(document.querySelector('#main')?.textContent).not.toContain('chat.dictation.listening');
+    expect(document.querySelector('#main button[aria-label="chat.dictation.insert"]')).not.toBeNull();
+});
+
+test('shows the live partial transcript in voice mode while recording and keeps the mode button', async () => {
+    const voice = {
+        allowed: true, start: () => {}, phase: null, duration: 0, running: false,
+        instance: null, preferred: () => false,
+    };
+    await act(async () => root.render(
+        <ConversationContext.Provider value={voice}>
+            <Composer session="main" />
+            <Composer session="pinned" />
+        </ConversationContext.Provider>,
+    ));
+    focus('main');
+    await toggle();
+    await setPartial('voice partial');
+    const partial = document.querySelector('#main p.whitespace-pre-wrap');
+    expect(partial?.textContent).toBe('voice partial');
+    expect(partial?.closest('div.flex')?.textContent).toContain('voice.chat.mode');
+});
+
+test('shows the live partial transcript while uploading and keeps the processing placeholder when empty', async () => {
+    focus('main');
+    await toggle();
+    await toggle();
+    expect(document.querySelector('#main')?.textContent).toContain('chat.dictation.processing');
+    await setPartial('uploading par');
+    const partial = document.querySelector('#main p.whitespace-pre-wrap');
+    expect(partial?.textContent).toBe('uploading par');
+    expect(document.querySelector('#main')?.textContent).not.toContain('chat.dictation.processing');
+    expect(document.querySelector('#main button[aria-label="chat.dictation.cancel"]')).not.toBeNull();
+    await finish();
 });

@@ -380,6 +380,18 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
         return t('chat.dictation.listening');
     })();
 
+    const hasLivePartial = (status === 'recording' || status === 'uploading') && Boolean(partialTranscript.trim());
+    const livePartialTranscript = hasLivePartial ? (
+        <p
+            role="status"
+            aria-live="polite"
+            className="typography-markdown md:typography-ui-label whitespace-pre-wrap min-w-0 flex-1"
+            style={{ color: currentTheme.colors.surface.foreground }}
+        >
+            {partialTranscript}
+        </p>
+    ) : null;
+
     const keepKeyboardFocusProps = {
         onMouseDown: (event: React.MouseEvent) => event.preventDefault(),
         onPointerDownCapture: (event: React.PointerEvent) => {
@@ -437,15 +449,17 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
                         <div ref={transcriptContentRef}>
                             {status === 'recording' && (voice.allowed || conversation) ? (
                                 <div className="flex min-w-0 items-center gap-2 typography-ui-label">
-                                    <span role="status" className="min-w-0 flex-1 truncate text-muted-foreground">
-                                        {voice.phase ? t(voice.phase === 'transcribing' ? 'chat.dictation.processing'
-                                            : voice.phase === 'starting' ? 'voice.chat.starting'
-                                            : voice.phase === 'speaking' ? 'voice.chat.speaking'
-                                            : voice.phase === 'reading' ? 'voice.chat.reading'
-                                            : voice.phase === 'working' ? 'voice.chat.working'
-                                            : voice.phase === 'failed' ? 'voice.chat.failed'
-                                            : voice.phase === 'paused' ? 'voice.chat.paused' : 'voice.chat.listening') : placeholderText}
-                                    </span>
+                                    {livePartialTranscript ?? (
+                                        <span role="status" className="min-w-0 flex-1 truncate text-muted-foreground">
+                                            {voice.phase ? t(voice.phase === 'transcribing' ? 'chat.dictation.processing'
+                                                : voice.phase === 'starting' ? 'voice.chat.starting'
+                                                : voice.phase === 'speaking' ? 'voice.chat.speaking'
+                                                : voice.phase === 'reading' ? 'voice.chat.reading'
+                                                : voice.phase === 'working' ? 'voice.chat.working'
+                                                : voice.phase === 'failed' ? 'voice.chat.failed'
+                                                : voice.phase === 'paused' ? 'voice.chat.paused' : 'voice.chat.listening') : placeholderText}
+                                        </span>
+                                    )}
                                     {conversation?.target.sessionId && voice.phase === 'working' ? (
                                         <button type="button" {...keepKeyboardFocusProps} className="shrink-0 text-[var(--status-error-text)]"
                                             onClick={() => conversation.stopAgent()}>
@@ -467,11 +481,11 @@ export const ComposerDictation: React.FC<ComposerDictationProps> = ({
                                 <p className="typography-markdown md:typography-ui-label whitespace-pre-wrap" style={{ color: currentTheme.colors.surface.foreground }}>
                                     {partialTranscript}
                                 </p>
-                            ) : (
+                            ) : (livePartialTranscript ?? (
                                 <p className="typography-markdown md:typography-ui-label" style={{ color: currentTheme.colors.surface.mutedForeground }}>
                                     {placeholderText}
                                 </p>
-                            )}
+                            ))}
                             {status === 'failed' ? (
                                 <p className="typography-meta mt-1" style={{ color: currentTheme.colors.status.error }}>
                                     {error || t('chat.dictation.failed')}
